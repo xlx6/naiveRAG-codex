@@ -19,6 +19,9 @@
 - 任务进度查询、失败重试
 - 混合检索（向量+关键词）+ RRF 融合 + Qwen 重排
 - 多轮会话问答（支持 SSE 流式）+ 引用片段
+- 问答调试中间态（向量召回、关键词召回、RRF、重排）
+- 文档切分状态与 chunk 列表查看
+- 引用点击后查看 chunk 原文与上下文
 - 90 天审计日志查询
 
 ## Quick Start (Docker)
@@ -106,6 +109,8 @@ npm run build
 - `GET /jobs/{job_id}`
 - `POST /jobs/{job_id}/retry`
 - `POST /kbs/{kb_id}/qa`
+- `GET /documents/{doc_id}/chunks`
+- `GET /chunks/{chunk_id}`
 - `GET /conversations`
 - `GET /conversations/{conversation_id}/messages`
 - `GET /audits`
@@ -117,3 +122,4 @@ npm run build
 - PDF 首版仅支持文本型 PDF，不包含 OCR。
 - 向量模型默认 `text-embedding-v4`，维度 `1024`。
 - 检索默认向量召回 40 + 关键词召回 40，再融合重排输出前若干上下文。
+- `POST /kbs/{kb_id}/qa` 支持 `debug=true` 返回检索中间态。
