@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Node
+node_modules/
+dist/
+
+# Env
+.env
+
+# Runtime data
+backend/uploads/
+backend/chroma_data/
+backend/*.db
