@@ -29,6 +29,13 @@ def rrf_fuse(ranked_lists: list[list[dict[str, Any]]], k: int = 60) -> list[dict
     )
 
 
+def _clip_text(value: str, limit: int = 220) -> str:
+    text = " ".join(value.strip().split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3] + "..."
+
+
 class RetrievalService:
     def __init__(self) -> None:
         self.qwen = QwenClient()
@@ -60,14 +67,54 @@ class RetrievalService:
             for chunk, filename in rows
         ]
 
-    def retrieve(self, db: Session, kb_id: str, query: str, top_k: int = 8) -> list[dict[str, Any]]:
+    def _build_trace_candidates(
+        self,
+        rows: list[dict[str, Any]],
+        source: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        candidates: list[dict[str, Any]] = []
+        for rank, item in enumerate(rows[:limit], start=1):
+            candidates.append(
+                {
+                    "chunk_id": item["chunk_id"],
+                    "doc_id": str(item.get("doc_id", "")),
+                    "doc_name": str(item.get("doc_name", "")),
+                    "snippet": _clip_text(str(item.get("content", ""))),
+                    "page": item.get("page"),
+                    "score": float(item.get("score", 0.0)),
+                    "rank": rank,
+                    "source": source,
+                }
+            )
+        return candidates
+
+    def retrieve_with_trace(
+        self,
+        db: Session,
+        kb_id: str,
+        query: str,
+        top_k: int = 8,
+        trace_limit: int = 20,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         normalized = normalize_query(query)
         query_embedding = self.qwen.embed([normalized], text_type="query")[0]
         vector_rows = self.chroma.query(kb_id, query_embedding, top_n=40)
         keyword_rows = self._keyword_recall(db, kb_id, normalized, top_n=40)
         merged = rrf_fuse([vector_rows, keyword_rows])
         reranked = self.qwen.rerank(normalized, merged)
-        return reranked[:top_k]
+        trace = {
+            "normalized_query": normalized,
+            "vector_candidates": self._build_trace_candidates(vector_rows, "vector", trace_limit),
+            "keyword_candidates": self._build_trace_candidates(keyword_rows, "keyword", trace_limit),
+            "rrf_candidates": self._build_trace_candidates(merged, "rrf", trace_limit),
+            "rerank_candidates": self._build_trace_candidates(reranked, "rerank", trace_limit),
+        }
+        return reranked[:top_k], trace
+
+    def retrieve(self, db: Session, kb_id: str, query: str, top_k: int = 8) -> list[dict[str, Any]]:
+        rows, _ = self.retrieve_with_trace(db=db, kb_id=kb_id, query=query, top_k=top_k)
+        return rows
 
     def count_kb_documents(self, db: Session, kb_id: str) -> int:
         stmt = select(func.count(Document.id)).where(Document.kb_id == kb_id, Document.deleted_at.is_(None))

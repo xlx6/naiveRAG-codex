@@ -2,6 +2,7 @@ import json
 import uuid
 from collections.abc import Generator
 from datetime import datetime, timezone
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -14,7 +15,7 @@ from app.models.conversation import Conversation
 from app.models.knowledge_base import KnowledgeBase
 from app.models.message import Message
 from app.models.user import User
-from app.schemas.qa import Citation, QaRequest, QaResponse
+from app.schemas.qa import Citation, QaDebugTrace, QaRequest, QaResponse
 from app.services.audit import write_audit
 from app.services.qwen_client import QwenClient
 from app.services.retrieval import RetrievalService
@@ -66,6 +67,17 @@ def _build_citations(contexts: list[dict]) -> list[Citation]:
     return citations
 
 
+def _trace_stage_counts(debug_trace: QaDebugTrace | None) -> dict[str, int]:
+    if not debug_trace:
+        return {}
+    return {
+        "vector": len(debug_trace.vector_candidates),
+        "keyword": len(debug_trace.keyword_candidates),
+        "rrf": len(debug_trace.rrf_candidates),
+        "rerank": len(debug_trace.rerank_candidates),
+    }
+
+
 @router.post("/kbs/{kb_id}/qa", response_model=QaResponse)
 def ask_question(
     kb_id: str,
@@ -82,8 +94,17 @@ def ask_question(
     conversation.updated_at = datetime.now(timezone.utc)
     db.commit()
 
-    contexts = retrieval_service.retrieve(db, kb_id=kb_id, query=payload.question, top_k=payload.top_k)
+    retrieval_started = perf_counter()
+    contexts, trace_payload = retrieval_service.retrieve_with_trace(
+        db,
+        kb_id=kb_id,
+        query=payload.question,
+        top_k=payload.top_k,
+    )
+    retrieval_ms = int((perf_counter() - retrieval_started) * 1000)
     citations = _build_citations(contexts)
+    debug_trace = QaDebugTrace.model_validate(trace_payload) if payload.debug else None
+    stage_counts = _trace_stage_counts(debug_trace)
 
     history_stmt = (
         select(Message)
@@ -95,10 +116,14 @@ def ask_question(
     message_payload = [{"role": msg.role, "content": msg.content} for msg in recent_messages]
 
     if payload.stream:
+        stream_started = perf_counter()
         stream = qwen_client.answer(message_payload, contexts, stream=True)
 
         def event_stream() -> Generator[str, None, None]:
             answer_text = ""
+            if debug_trace:
+                trace_event = {"type": "trace", "trace": debug_trace.model_dump()}
+                yield f"data: {json.dumps(trace_event, ensure_ascii=False)}\n\n"
             for event in stream:
                 event_type = getattr(event, "type", "")
                 if event_type == "response.output_text.delta":
@@ -115,6 +140,7 @@ def ask_question(
                     db.add(assistant_message)
                     conversation.updated_at = datetime.now(timezone.utc)
                     db.commit()
+                    generation_ms = int((perf_counter() - stream_started) * 1000)
                     write_audit(
                         db,
                         action="qa.answered",
@@ -122,7 +148,15 @@ def ask_question(
                         resource_id=conversation.id,
                         user_id=current_user.id,
                         trace_id=trace_id,
-                        payload={"kb_id": kb_id, "citations": len(citations), "stream": True},
+                        payload={
+                            "kb_id": kb_id,
+                            "citations": len(citations),
+                            "stream": True,
+                            "debug_enabled": bool(debug_trace),
+                            "trace_stage_counts": stage_counts,
+                            "retrieval_ms": retrieval_ms,
+                            "generation_ms": generation_ms,
+                        },
                     )
                     final_payload = {
                         "type": "done",
@@ -130,12 +164,16 @@ def ask_question(
                         "trace_id": trace_id,
                         "citations": [citation.model_dump() for citation in citations],
                     }
+                    if debug_trace:
+                        final_payload["debug_trace"] = debug_trace.model_dump()
                     yield f"data: {json.dumps(final_payload, ensure_ascii=False)}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
+    generation_started = perf_counter()
     response = qwen_client.answer(message_payload, contexts, stream=False)
     answer = response.output_text
+    generation_ms = int((perf_counter() - generation_started) * 1000)
     assistant_message = Message(
         conversation_id=conversation.id,
         role="assistant",
@@ -153,7 +191,15 @@ def ask_question(
         resource_id=conversation.id,
         user_id=current_user.id,
         trace_id=trace_id,
-        payload={"kb_id": kb_id, "citations": len(citations), "stream": False},
+        payload={
+            "kb_id": kb_id,
+            "citations": len(citations),
+            "stream": False,
+            "debug_enabled": bool(debug_trace),
+            "trace_stage_counts": stage_counts,
+            "retrieval_ms": retrieval_ms,
+            "generation_ms": generation_ms,
+        },
     )
 
     return QaResponse(
@@ -161,4 +207,5 @@ def ask_question(
         citations=citations,
         conversation_id=conversation.id,
         trace_id=trace_id,
+        debug_trace=debug_trace,
     )
