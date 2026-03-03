@@ -67,6 +67,26 @@ export interface QaResponse {
   citations: Citation[];
   conversation_id: string;
   trace_id: string;
+  debug_trace?: QaDebugTrace | null;
+}
+
+export interface TraceCandidate {
+  chunk_id: string;
+  doc_id: string;
+  doc_name: string;
+  snippet: string;
+  page?: number | null;
+  score: number;
+  rank: number;
+  source: string;
+}
+
+export interface QaDebugTrace {
+  normalized_query: string;
+  vector_candidates: TraceCandidate[];
+  keyword_candidates: TraceCandidate[];
+  rrf_candidates: TraceCandidate[];
+  rerank_candidates: TraceCandidate[];
 }
 
 export interface Conversation {
@@ -85,6 +105,52 @@ export interface Message {
   content: string;
   citations_json: Citation[];
   created_at: string;
+}
+
+export interface ChunkListItem {
+  chunk_id: string;
+  chunk_index: number;
+  token_count: number;
+  page?: number | null;
+  snippet: string;
+}
+
+export interface JobStatusSummary {
+  id: string;
+  status: UploadJobStatus;
+  progress: number;
+  attempt: number;
+  error_code?: string | null;
+  error_message?: string | null;
+  updated_at: string;
+}
+
+export interface DocumentChunkStatusResponse {
+  doc_id: string;
+  doc_name: string;
+  status: UploadJobStatus | "deleted";
+  total_chunks: number;
+  offset: number;
+  limit: number;
+  latest_job?: JobStatusSummary | null;
+  items: ChunkListItem[];
+}
+
+export interface ChunkSourceItem {
+  chunk_id: string;
+  chunk_index: number;
+  token_count: number;
+  page?: number | null;
+  content: string;
+}
+
+export interface ChunkSourceResponse {
+  kb_id: string;
+  doc_id: string;
+  doc_name: string;
+  chunk: ChunkSourceItem;
+  prev_chunks: ChunkSourceItem[];
+  next_chunks: ChunkSourceItem[];
 }
 
 export interface AuditItem {

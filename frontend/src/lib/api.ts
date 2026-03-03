@@ -1,6 +1,7 @@
 import axios, { AxiosError } from "axios";
 
 import { tokenStorage } from "./storage";
+import type { QaDebugTrace } from "../types";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
@@ -75,12 +76,14 @@ api.interceptors.response.use(
 
 export const streamQa = async (
   kbId: string,
-  body: { question: string; conversation_id?: string; top_k?: number; stream?: boolean },
+  body: { question: string; conversation_id?: string; top_k?: number; stream?: boolean; debug?: boolean },
   onDelta: (delta: string) => void,
+  onTrace: (trace: QaDebugTrace) => void,
   onDone: (payload: {
     conversation_id: string;
     trace_id: string;
     citations: Array<Record<string, unknown>>;
+    debug_trace?: QaDebugTrace | null;
   }) => void,
 ) => {
   const token = tokenStorage.getAccessToken();
@@ -110,11 +113,16 @@ export const streamQa = async (
       const payload = JSON.parse(raw) as Record<string, unknown>;
       if (payload.type === "delta") {
         onDelta(String(payload.delta ?? ""));
+      } else if (payload.type === "trace") {
+        if (payload.trace) {
+          onTrace(payload.trace as QaDebugTrace);
+        }
       } else if (payload.type === "done") {
         onDone({
           conversation_id: String(payload.conversation_id),
           trace_id: String(payload.trace_id),
           citations: (payload.citations as Array<Record<string, unknown>>) ?? [],
+          debug_trace: (payload.debug_trace as QaDebugTrace) ?? null,
         });
       }
     }
