@@ -84,12 +84,12 @@ export const KbListPage = () => {
                 {kbQuery.data.map((kb) => (
                   <tr key={kb.id}>
                     <td>
-                      <Link to={`/kbs/${kb.id}`}>{kb.name}</Link>
+                      <Link to={`/kbs/${kb.id}/chat`}>{kb.name}</Link>
                     </td>
                     <td>{kb.document_count}</td>
                     <td>{new Date(kb.updated_at).toLocaleString()}</td>
                     <td className="row-actions">
-                      <Link to={`/kbs/${kb.id}`}>进入</Link>
+                      <Link to={`/kbs/${kb.id}/chat`}>进入</Link>
                       <button type="button" onClick={() => deleteMutation.mutate(kb.id)}>
                         删除
                       </button>

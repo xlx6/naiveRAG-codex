@@ -1,0 +1,90 @@
+.kb-docs-page {
+  display: grid;
+  gap: 16px;
+}
+
+.kb-docs-main {
+  display: grid;
+  gap: 12px;
+}
+
+.view-switch {
+  display: flex;
+  gap: 8px;
+}
+
+.view-switch button {
+  box-shadow: none;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.view-switch button.active {
+  background: var(--brand-soft);
+  border-color: #efc79e;
+}
+
+.upload-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.row-selected {
+  background: #fff6ea;
+}
+
+.job-list {
+  display: grid;
+  gap: 8px;
+}
+
+.job-row {
+  display: grid;
+  grid-template-columns: 80px 110px 70px 90px 1fr;
+  gap: 10px;
+  font-size: 13px;
+  align-items: center;
+}
+
+.job-row small {
+  color: var(--danger);
+}
+
+.chunk-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.chunk-head h3 {
+  margin: 0;
+}
+
+.chunk-stat {
+  margin: 0;
+  color: var(--muted);
+}
+
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .upload-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .job-row {
+    grid-template-columns: 1fr;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+  }
+}
