@@ -1,4 +1,9 @@
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.models.chunk import Chunk
+from app.models.document import Document
+from app.models.ingestion_job import IngestionJob
 
 
 def _auth_headers(client: TestClient) -> dict[str, str]:
@@ -86,6 +91,7 @@ def test_qa_conversation_and_messages(client: TestClient) -> None:
     qa_payload = qa_resp.json()
     assert qa_payload["answer"] == "这是测试答案。"
     assert len(qa_payload["citations"]) == 1
+    assert qa_payload["debug_trace"] is None
     conversation_id = qa_payload["conversation_id"]
 
     conv_resp = client.get("/api/v1/conversations", headers=headers)
@@ -96,6 +102,80 @@ def test_qa_conversation_and_messages(client: TestClient) -> None:
     assert messages_resp.status_code == 200
     roles = [item["role"] for item in messages_resp.json()]
     assert roles == ["user", "assistant"]
+
+
+def test_qa_debug_response_and_stream_trace(client: TestClient) -> None:
+    headers = _auth_headers(client)
+    kb_resp = client.post("/api/v1/kbs", headers=headers, json={"name": "问答调试库"})
+    kb_id = kb_resp.json()["id"]
+
+    qa_debug_resp = client.post(
+        f"/api/v1/kbs/{kb_id}/qa",
+        headers=headers,
+        json={"question": "调试信息测试", "top_k": 5, "stream": False, "debug": True},
+    )
+    assert qa_debug_resp.status_code == 200
+    payload = qa_debug_resp.json()
+    assert payload["debug_trace"]["normalized_query"] == "调试信息测试"
+    assert len(payload["debug_trace"]["vector_candidates"]) >= 1
+
+    stream_resp = client.post(
+        f"/api/v1/kbs/{kb_id}/qa",
+        headers=headers,
+        json={"question": "流式调试测试", "top_k": 5, "stream": True, "debug": True},
+    )
+    assert stream_resp.status_code == 200
+    body = stream_resp.text
+    assert '"type": "trace"' in body
+    assert '"type": "delta"' in body
+    assert '"type": "done"' in body
+
+
+def test_document_chunks_and_chunk_source(client: TestClient) -> None:
+    headers = _auth_headers(client)
+    kb_resp = client.post("/api/v1/kbs", headers=headers, json={"name": "分块查看库"})
+    kb_id = kb_resp.json()["id"]
+
+    files = [("files", ("notes.txt", b"hello rag", "text/plain"))]
+    upload_resp = client.post(f"/api/v1/kbs/{kb_id}/documents:upload", headers=headers, files=files)
+    assert upload_resp.status_code == 200
+
+    docs_resp = client.get(f"/api/v1/kbs/{kb_id}/documents", headers=headers)
+    assert docs_resp.status_code == 200
+    doc_id = docs_resp.json()[0]["id"]
+
+    chunks_resp = client.get(f"/api/v1/documents/{doc_id}/chunks", headers=headers)
+    assert chunks_resp.status_code == 200
+    assert chunks_resp.json()["doc_id"] == doc_id
+    assert "total_chunks" in chunks_resp.json()
+
+    session_factory = client.app.state.testing_sessionmaker
+    with session_factory() as db:
+        doc = db.get(Document, doc_id)
+        assert doc is not None
+        job = db.scalar(select(IngestionJob).where(IngestionJob.doc_id == doc_id))
+        if not job:
+            job = IngestionJob(doc_id=doc_id, status="completed", progress=100, attempt=1)
+            db.add(job)
+            db.flush()
+        chunk = Chunk(
+            kb_id=kb_id,
+            doc_id=doc_id,
+            chunk_index=0,
+            content="这是被引用的原文内容。",
+            token_count=8,
+            page=None,
+            metadata_json={},
+        )
+        db.add(chunk)
+        db.commit()
+        chunk_id = chunk.id
+
+    source_resp = client.get(f"/api/v1/chunks/{chunk_id}?window=1", headers=headers)
+    assert source_resp.status_code == 200
+    source_payload = source_resp.json()
+    assert source_payload["doc_id"] == doc_id
+    assert source_payload["chunk"]["chunk_id"] == chunk_id
 
 
 def test_health_endpoints(client: TestClient) -> None:

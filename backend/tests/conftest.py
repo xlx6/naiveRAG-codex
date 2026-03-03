@@ -29,14 +29,27 @@ class _DummyResponse:
     output_text = "这是测试答案。"
 
 
+class _DummyEvent:
+    def __init__(self, event_type: str, delta: str = "") -> None:
+        self.type = event_type
+        self.delta = delta
+
+
 class _DummyQwenClient:
     def answer(self, messages, context_chunks, stream=False):  # noqa: ANN001
+        if stream:
+            def _stream():  # noqa: ANN202
+                yield _DummyEvent("response.output_text.delta", "这是")
+                yield _DummyEvent("response.output_text.delta", "流式测试答案。")
+                yield _DummyEvent("response.completed")
+
+            return _stream()
         return _DummyResponse()
 
 
 class _DummyRetrievalService:
-    def retrieve(self, db, kb_id, query, top_k=8):  # noqa: ANN001
-        return [
+    def retrieve_with_trace(self, db, kb_id, query, top_k=8, trace_limit=20):  # noqa: ANN001
+        contexts = [
             {
                 "chunk_id": "chunk-1",
                 "content": "用于测试的知识片段",
@@ -46,6 +59,29 @@ class _DummyRetrievalService:
                 "page": None,
             }
         ]
+        trace = {
+            "normalized_query": query.strip(),
+            "vector_candidates": [
+                {
+                    "chunk_id": "chunk-1",
+                    "doc_id": "doc-1",
+                    "doc_name": "test.txt",
+                    "snippet": "用于测试的知识片段",
+                    "page": None,
+                    "score": 0.88,
+                    "rank": 1,
+                    "source": "vector",
+                }
+            ],
+            "keyword_candidates": [],
+            "rrf_candidates": [],
+            "rerank_candidates": [],
+        }
+        return contexts[:top_k], trace
+
+    def retrieve(self, db, kb_id, query, top_k=8):  # noqa: ANN001
+        rows, _ = self.retrieve_with_trace(db, kb_id, query, top_k=top_k)
+        return rows
 
 
 @pytest.fixture
@@ -79,6 +115,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
     app.include_router(api_router, prefix="/api/v1")
     app.dependency_overrides[session_get_db] = override_get_db
     app.dependency_overrides[deps_get_db] = override_get_db
+    app.state.testing_sessionmaker = TestingSessionLocal
 
     uploads_dir = tmp_path / "uploads"
     uploads_dir.mkdir(parents=True, exist_ok=True)
