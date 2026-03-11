@@ -1,5 +1,13 @@
 # Qwen RAG Knowledge Base
 
+
+![截图1](./assets/1.png)
+![截图2](./assets/2.png)
+![截图3](./assets/3.png)
+![截图4](./assets/4.png)
+![截图5](./assets/5.png)
+![截图6](./assets/6.png)
+
 完整前后端知识库系统，支持上传 `Markdown / PDF(文本型) / TXT`，异步入库并通过自然语言问答检索内容。
 
 ## Tech Stack
